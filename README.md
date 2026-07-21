@@ -10,8 +10,10 @@ it now lives behind HTTP endpoints instead of a `Console.ReadLine()` loop.
 dotnet run --project RAGMovieAppSK
 ```
 
-Requires Ollama running locally with `qwen2.5:14b` and `nomic-embed-text` pulled, and Qdrant reachable at
-`localhost:6334`. Endpoints, model ids, and timeouts are configurable in `appsettings.json` under `"Rag"`.
+Requires Ollama running locally with `nomic-embed-text` pulled (embeddings always use it) and Qdrant reachable
+at `localhost:6334`. For chat completion, either pull an Ollama chat model too (default `qwen2.5:14b`) or set
+`Rag:ChatProvider` to `"Gemini"` with an API key - see "Chat provider" below. Endpoints, model ids, and
+timeouts are configurable in `appsettings.json` under `"Rag"`.
 
 Swagger UI opens automatically in Development at `/swagger`.
 
@@ -57,19 +59,63 @@ context sent to the model. If left blank, it defaults to a `documents` folder ne
   hitting the filesystem on every request — call `POST /api/documents/reindex` to force an immediate rescan
   (e.g. right after dropping a new file in).
 
-## Switching the chat model / tool calling
+## Chat provider: Ollama or Gemini
 
-`Rag:ChatModelId` is just a config value, so swapping models (e.g. to a smaller/faster one) needs no code
-changes. One thing to check when you do: `MoviePlugin.CompareMovies` is invoked automatically via
-`FunctionChoiceBehavior.Auto()`, which requires a tool-calling-capable model. Not all Ollama models support
-this - check the model's page on https://ollama.com/library for a "Tools" badge (`qwen2.5` has one;
-`phi3.5`, `gemma2`, etc. don't). If the model doesn't support tools, Ollama's connector throws
-`OllamaSharp.Models.Exceptions.ModelDoesNotSupportToolsException` the moment a request is sent.
+`Rag:ChatProvider` picks which LLM answers chat requests - `"Ollama"` (default) or `"Gemini"`. Embeddings and
+the Qdrant vector store (movies + documents folder) always stay on Ollama's `nomic-embed-text` regardless of
+this setting; only chat completion switches. This works because `RagChatService`/`FileIndexService` only
+depend on Semantic Kernel's `IChatCompletionService`/`IEmbeddingGenerator` abstractions, never a concrete
+provider - see `Services/ChatProviders/`:
+
+- `IChatProviderConfigurator` - the interface each provider implements.
+- `OllamaChatProvider.cs` - wires `Rag:ChatModelId` against `Rag:OllamaEndpoint` (unchanged behavior).
+- `GeminiChatProvider.cs` - wires Google's Gemini API using `Rag:Gemini:ApiKey` and `Rag:Gemini:ModelId`
+  (default `gemini-2.5-flash`). Get a free key from https://aistudio.google.com/apikey. Throws a clear
+  `InvalidOperationException` at startup if `Rag:ChatProvider` is `"Gemini"` and no API key is set.
+
+To use Gemini: set `"ChatProvider": "Gemini"` in `appsettings.json`, then put your API key in
+`appsettings.Secrets.json` (see "Secrets" below) instead of `appsettings.json`, then restart.
+
+**Adding another provider later** (OpenAI, Azure OpenAI, Anthropic, etc.): add its NuGet connector, create one
+new file under `Services/ChatProviders/` implementing `IChatProviderConfigurator`, add its options to
+`RagOptions` if it needs any, and add one line to the `chatProviders` list in `Program.cs`. Nothing else in
+the app changes.
+
+## Tool calling (function calling)
+
+`MoviePlugin.CompareMovies` is invoked automatically via `FunctionChoiceBehavior.Auto()`, which requires a
+tool-calling-capable model:
+
+- **Ollama**: not all models support this - check the model's page on https://ollama.com/library for a
+  "Tools" badge (`qwen2.5` has one; `phi3.5`, `gemma2`, etc. don't). Without it, Ollama's connector throws
+  `OllamaSharp.Models.Exceptions.ModelDoesNotSupportToolsException` the moment a request is sent.
+- **Gemini**: `gemini-2.5-flash` supports tool calling natively, so `Rag:EnableFunctionCalling` can stay
+  `true` there.
 
 Set `Rag:EnableFunctionCalling` to `false` for models without tool support - RAG answers are unaffected,
 since the Qdrant/document context is injected directly into the prompt rather than fetched via a function
-call; only the plugin's auto-invoked functions (side-by-side movie comparisons) stop firing. Flip it back to
-`true` when you're on a tool-calling model again.
+call; only the plugin's auto-invoked functions (side-by-side movie comparisons) stop firing.
+
+## Secrets
+
+`Rag:Gemini:ApiKey` (and any future API keys) lives in **`appsettings.Secrets.json`**, not `appsettings.json`.
+That file is listed in `.gitignore` and never gets committed. `appsettings.Secrets.example.json` *is*
+committed and shows the expected shape with a placeholder value - copy it to `appsettings.Secrets.json` and
+fill in the real key:
+
+```
+cp appsettings.Secrets.example.json appsettings.Secrets.json
+```
+
+`Program.cs` loads it via `builder.Configuration.AddJsonFile("appsettings.Secrets.json", optional: true, ...)`
+right after the default config sources, so it only needs to contain the keys you're overriding - it's merged
+with `appsettings.json`, not a full replacement. Note it's added last, so locally it takes precedence even
+over environment variables; that's fine for a dev-only file, but don't deploy this file anywhere - use real
+environment variables or a secret manager (Azure Key Vault, etc.) in production instead.
+
+(`appsettings.json` and `appsettings.Development.json` are also gitignored in this repo already, so nothing
+currently forces the split above - but keeping only the secret in its own file means you can safely start
+tracking `appsettings.json` again later without an API key riding along.)
 
 ## Notes
 

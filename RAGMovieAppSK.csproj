@@ -11,7 +11,16 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Extensions.Http" Version="10.0.10" />
+    <!-- Keep every Microsoft.SemanticKernel.Connectors.* package on the same version number.
+         Microsoft.Extensions.VectorData (used by Movie.cs/DocumentChunk.cs/RagChatService.cs/
+         FileIndexService.cs) had a breaking rename in its May 2025 release - VectorStoreRecordVectorAttribute
+         -> VectorStoreVectorAttribute, IVectorStore -> VectorStore, CreateCollectionIfNotExistsAsync ->
+         EnsureCollectionExistsAsync, SearchEmbeddingAsync merged into SearchAsync, etc. Pinning a connector
+         to a newer release than the others (as Google was here at 1.60.0-alpha) pulls in the post-rename
+         VectorData package via NuGet's version resolution and breaks every file above. If you add another
+         connector later, match its version to these. -->
     <PackageReference Include="Microsoft.SemanticKernel.Connectors.AzureOpenAI" Version="1.51.0" />
+    <PackageReference Include="Microsoft.SemanticKernel.Connectors.Google" Version="1.51.0-alpha" />
     <PackageReference Include="Microsoft.SemanticKernel.Connectors.Ollama" Version="1.51.0-alpha" />
     <PackageReference Include="Microsoft.SemanticKernel.Connectors.Qdrant" Version="1.50.0-preview" />
     <PackageReference Include="PdfPig" Version="0.1.15" />

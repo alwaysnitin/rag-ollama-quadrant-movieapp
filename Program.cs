@@ -8,8 +8,17 @@ using RAGMovieAppSK;
 using RAGMovieAppSK.Configuration;
 using RAGMovieAppSK.Models;
 using RAGMovieAppSK.Services;
+using RAGMovieAppSK.Services.ChatProviders;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// Secrets (currently just Rag:Gemini:ApiKey) live in appsettings.Secrets.json, which is gitignored -
+// see appsettings.Secrets.example.json for the expected shape. Loaded after the default sources
+// (appsettings.json, appsettings.{Environment}.json, env vars, command line) so it overrides just the
+// secret values without duplicating the rest of the Rag section. Note this also means it wins over
+// environment variables locally - fine for a dev-only file, but don't ship this file to a real
+// deployment; use real env vars or a secret manager there instead.
+builder.Configuration.AddJsonFile("appsettings.Secrets.json", optional: true, reloadOnChange: true);
 
 var ragOptions = builder.Configuration.GetSection(RagOptions.SectionName).Get<RagOptions>() ?? new RagOptions();
 builder.Services.AddSingleton(ragOptions);
@@ -18,23 +27,34 @@ builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 builder.Services.AddCors(o => o.AddDefaultPolicy(p => p.AllowAnyOrigin().AllowAnyHeader().AllowAnyMethod()));
 
-// ---- Semantic Kernel + Ollama + Qdrant wiring (same shape as the original console app) ----
-var ollamaHttpClient = new HttpClient
+// ---- Semantic Kernel + Qdrant wiring ----
+var kernelBuilder = Kernel.CreateBuilder();
+
+// Chat completion provider is chosen via Rag:ChatProvider ("Ollama" or "Gemini" today). Add a new
+// IChatProviderConfigurator implementation under Services/ChatProviders and list it here to support
+// another provider later - nothing else in the app needs to change.
+var chatProviders = new List<IChatProviderConfigurator>
+{
+    new OllamaChatProvider(),
+    new GeminiChatProvider()
+};
+
+var chatProvider = chatProviders.FirstOrDefault(p => string.Equals(p.ProviderName, ragOptions.ChatProvider, StringComparison.OrdinalIgnoreCase))
+    ?? throw new InvalidOperationException(
+        $"Unknown Rag:ChatProvider '{ragOptions.ChatProvider}'. Known providers: {string.Join(", ", chatProviders.Select(p => p.ProviderName))}.");
+
+chatProvider.Configure(kernelBuilder, ragOptions);
+
+// Embeddings and the Qdrant vector store always stay on Ollama, regardless of chat provider.
+var ollamaEmbeddingHttpClient = new HttpClient
 {
     BaseAddress = new Uri(ragOptions.OllamaEndpoint),
     Timeout = TimeSpan.FromMinutes(ragOptions.HttpTimeoutMinutes)
 };
 
-var kernelBuilder = Kernel.CreateBuilder();
-
-kernelBuilder.Services.AddOllamaChatCompletion(
-    modelId: ragOptions.ChatModelId,
-    httpClient: ollamaHttpClient
-);
-
 kernelBuilder.Services.AddOllamaEmbeddingGenerator(
     modelId: ragOptions.EmbeddingModelId,
-    httpClient: ollamaHttpClient
+    httpClient: ollamaEmbeddingHttpClient
 );
 
 kernelBuilder.AddQdrantVectorStore();

@@ -1,2 +1,10 @@
 bin/
 obj/
+
+appsettings.json
+appsettings.Development.json
+
+# Real secrets (API keys, etc.) - never commit this one. appsettings.Secrets.example.json (no
+# trailing dot before "example") is the checked-in template showing the expected shape.
+appsettings.Secrets.json
+appsettings.Secrets.example.json
