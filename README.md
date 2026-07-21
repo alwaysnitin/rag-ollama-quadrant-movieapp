@@ -21,12 +21,41 @@ Swagger UI opens automatically in Development at `/swagger`.
 - `GET /api/movies` — plain listing of the seed movie data (no embeddings/vector search).
 - `POST /api/movies/search` — `{ "query": "...", "top": 5 }` → pure Qdrant vector search, no LLM call. Useful
   for testing retrieval quality in isolation.
+- `POST /api/documents/search` — `{ "query": "...", "top": 5 }` → pure vector search over the indexed
+  documents folder, no LLM call.
+- `POST /api/documents/reindex` — forces an immediate rescan of the documents folder, bypassing the normal
+  throttle. Unchanged files are still skipped (by content hash).
 - `POST /api/chat` — `{ "sessionId": "optional", "question": "..." }` → `{ sessionId, answer, references }`.
   Omit `sessionId` to start a new conversation; reuse the returned one for follow-up turns (chat history is
-  kept server-side, in memory, per session).
+  kept server-side, in memory, per session). `references` now includes a `"source"` field: `"movie"` for
+  Qdrant movie hits, `"document"` for hits from the documents folder.
 - `POST /api/chat/stream` — same request body, but responds with Server-Sent Events (`text/event-stream`):
   a `session` event, a `references` event, one `token` event per streamed chunk, then `done`.
 - `DELETE /api/chat/{sessionId}` — drops that session's chat history.
+
+## Documents folder (RAG over local files)
+
+Set `Rag:DocumentsFolder` in `appsettings.json` to a folder path. Every chat turn now searches that folder's
+indexed content in addition to the Qdrant "movies" collection, and folds matching excerpts into the same
+context sent to the model. If left blank, it defaults to a `documents` folder next to the built app.
+
+- Only files with an extension listed in `Rag:DocumentExtensions` are indexed (default: `.txt`, `.md`, `.pdf`,
+  `.docx`). PDFs are parsed with `UglyToad.PdfPig` and Word files with Microsoft's `DocumentFormat.OpenXml` —
+  both pure .NET libraries, no external processes or Python involved. Legacy binary `.doc` (pre-2007, not
+  OOXML) isn't supported; convert those to `.docx` first. A file that fails to parse (corrupt/encrypted PDF,
+  malformed docx) is logged via `ILogger<FileIndexService>` and skipped, so it can't fail the whole scan or
+  the chat request that triggered it.
+- Files are chunked (`Rag:DocumentChunkSize` / `Rag:DocumentChunkOverlap`, in characters) and each chunk is
+  embedded and upserted into its own Qdrant collection (`Rag:DocumentsCollectionName`, default `"documents"`),
+  kept separate from the movie collection.
+- **Not re-extracted every time:** a JSON manifest (`.rag-file-index.json`, written inside the documents
+  folder) tracks each file's path, a SHA-256 hash of its contents, and the Qdrant chunk ids it produced. On
+  each scan, a file is only re-read/re-chunked/re-embedded if its hash has changed since the last scan;
+  unchanged files are skipped entirely. Files deleted from the folder have their previously-indexed chunks
+  removed from Qdrant too.
+- Scans are also throttled by `Rag:FileRescanIntervalSeconds` (default 30s) so a busy chat endpoint isn't
+  hitting the filesystem on every request — call `POST /api/documents/reindex` to force an immediate rescan
+  (e.g. right after dropping a new file in).
 
 ## Notes
 
