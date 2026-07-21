@@ -57,6 +57,20 @@ context sent to the model. If left blank, it defaults to a `documents` folder ne
   hitting the filesystem on every request — call `POST /api/documents/reindex` to force an immediate rescan
   (e.g. right after dropping a new file in).
 
+## Switching the chat model / tool calling
+
+`Rag:ChatModelId` is just a config value, so swapping models (e.g. to a smaller/faster one) needs no code
+changes. One thing to check when you do: `MoviePlugin.CompareMovies` is invoked automatically via
+`FunctionChoiceBehavior.Auto()`, which requires a tool-calling-capable model. Not all Ollama models support
+this - check the model's page on https://ollama.com/library for a "Tools" badge (`qwen2.5` has one;
+`phi3.5`, `gemma2`, etc. don't). If the model doesn't support tools, Ollama's connector throws
+`OllamaSharp.Models.Exceptions.ModelDoesNotSupportToolsException` the moment a request is sent.
+
+Set `Rag:EnableFunctionCalling` to `false` for models without tool support - RAG answers are unaffected,
+since the Qdrant/document context is injected directly into the prompt rather than fetched via a function
+call; only the plugin's auto-invoked functions (side-by-side movie comparisons) stop firing. Flip it back to
+`true` when you're on a tool-calling model again.
+
 ## Notes
 
 - Chat history is in-memory (`ConcurrentDictionary`), so it resets on restart and won't work across multiple

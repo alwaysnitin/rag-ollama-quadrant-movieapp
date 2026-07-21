@@ -17,6 +17,16 @@ public class RagOptions
     public int HttpTimeoutMinutes { get; set; } = 5;
 
     /// <summary>
+    /// Whether to advertise the MoviePlugin's kernel functions (e.g. CompareMovies) to the chat model
+    /// for auto-invocation. Only tool-calling-capable models support this - Ollama's connector throws
+    /// OllamaSharp.Models.Exceptions.ModelDoesNotSupportToolsException if the current ChatModelId
+    /// doesn't (e.g. phi3.5, gemma2). Check the model's page on https://ollama.com/library for a
+    /// "Tools" badge before turning this back on. When false, RAG answers still work normally - only
+    /// the plugin's auto-invoked functions are skipped.
+    /// </summary>
+    public bool EnableFunctionCalling { get; set; } = true;
+
+    /// <summary>
     /// Folder scanned for local files to fold into RAG answers alongside the Qdrant movie collection.
     /// If left blank, defaults to a "documents" folder next to the running app.
     /// </summary>

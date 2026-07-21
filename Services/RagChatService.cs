@@ -116,10 +116,7 @@ public class RagChatService
         var turn = await BuildTurnAsync(sessionId, question, ct);
         turn.History.AddUserMessage(turn.Prompt);
 
-        var settings = new PromptExecutionSettings
-        {
-            FunctionChoiceBehavior = FunctionChoiceBehavior.Auto()
-        };
+        var settings = CreateExecutionSettings();
 
         var sb = new StringBuilder();
         await foreach (var chunk in _chatClient.GetStreamingChatMessageContentsAsync(turn.History, settings, _kernel, ct))
@@ -149,12 +146,21 @@ public class RagChatService
     /// <summary>Drops the chat history for a session. Returns false if the session did not exist.</summary>
     public bool ClearSession(string sessionId) => _sessions.TryRemove(sessionId, out _);
 
+    /// <summary>
+    /// Only advertises kernel functions (MoviePlugin.CompareMovies) when
+    /// <see cref="RagOptions.EnableFunctionCalling"/> is on. Ollama's connector throws
+    /// ModelDoesNotSupportToolsException for models without tool-calling support (e.g. phi3.5), so
+    /// this must stay off for those - RAG answers are unaffected either way, since the context is
+    /// injected straight into the prompt rather than fetched via a function call.
+    /// </summary>
+    private PromptExecutionSettings CreateExecutionSettings() => new()
+    {
+        FunctionChoiceBehavior = _options.EnableFunctionCalling ? FunctionChoiceBehavior.Auto() : null
+    };
+
     private async IAsyncEnumerable<string> StreamTokensAsync(ChatHistory history, [EnumeratorCancellation] CancellationToken ct)
     {
-        var settings = new PromptExecutionSettings
-        {
-            FunctionChoiceBehavior = FunctionChoiceBehavior.Auto()
-        };
+        var settings = CreateExecutionSettings();
 
         var sb = new StringBuilder();
         await foreach (var chunk in _chatClient.GetStreamingChatMessageContentsAsync(history, settings, _kernel, ct))
