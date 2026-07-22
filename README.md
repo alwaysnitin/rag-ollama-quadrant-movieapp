@@ -94,7 +94,29 @@ tool-calling-capable model:
 
 Set `Rag:EnableFunctionCalling` to `false` for models without tool support - RAG answers are unaffected,
 since the Qdrant/document context is injected directly into the prompt rather than fetched via a function
-call; only the plugin's auto-invoked functions (side-by-side movie comparisons) stop firing.
+call; only the plugin's auto-invoked functions (side-by-side movie comparisons, date/math below) stop firing.
+
+## Date and math accuracy
+
+LLMs are unreliable at "what's today's date" and multi-step arithmetic on their own, so this is handled two ways:
+
+- **Always on, any model**: every chat turn now injects the real current date/time (`DateTime.Now`, server
+  clock) directly into the prompt as ground truth (`BuildTurnAsync` in `RagChatService.cs`), and the system
+  message tells the model to trust it over its own sense of "today". Works even without tool calling, but the
+  model still has to reason/calculate over it itself.
+- **Precise, tool-calling models only**: `Microsoft.SemanticKernel.Plugins.Core`'s built-in `TimePlugin` and
+  `MathPlugin` are registered alongside `MoviePlugin` in `Program.cs`, exposing real date/time lookups and
+  arithmetic (add, subtract, etc.) as kernel functions. With `Rag:EnableFunctionCalling: true` and a
+  tool-calling model (Gemini, or an Ollama model with a "Tools" badge), the model calls these instead of
+  computing dates/sums itself - much more reliable for anything date- or math-heavy.
+
+This covers generic "what's today" / arithmetic questions well. It does **not** by itself fix retrieval for
+something like "which invoices are due in the future": that also needs the due dates to be searchable/
+filterable in the first place, which vector similarity search alone doesn't guarantee (a chunk containing
+`Due Date: 2026-09-01` won't necessarily rank high for a query like "invoices due soon" just because the date
+is in the future). If that's the goal, the next step would be extracting due dates/amounts as structured,
+filterable fields at indexing time and querying them directly in C# rather than relying on the LLM to filter
+retrieved text - ask if you want that built out.
 
 ## Secrets
 

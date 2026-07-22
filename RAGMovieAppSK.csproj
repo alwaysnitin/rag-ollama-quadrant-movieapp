@@ -23,6 +23,10 @@
     <PackageReference Include="Microsoft.SemanticKernel.Connectors.Google" Version="1.51.0-alpha" />
     <PackageReference Include="Microsoft.SemanticKernel.Connectors.Ollama" Version="1.51.0-alpha" />
     <PackageReference Include="Microsoft.SemanticKernel.Connectors.Qdrant" Version="1.50.0-preview" />
+    <!-- TimePlugin (real current date/time) + MathPlugin (real arithmetic) as kernel functions, so the
+         chat model looks these up/computes them via tool calls instead of guessing. Same lockstep
+         version note as above applies. -->
+    <PackageReference Include="Microsoft.SemanticKernel.Plugins.Core" Version="1.51.0-preview" />
     <PackageReference Include="PdfPig" Version="0.1.15" />
     <PackageReference Include="Swashbuckle.AspNetCore" Version="7.2.0" />
     <!-- Pure .NET text extractors for the documents-folder RAG source - no external processes. -->

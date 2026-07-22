@@ -3,6 +3,7 @@ using Microsoft.Extensions.AI;
 using Microsoft.Extensions.VectorData;
 using Microsoft.SemanticKernel;
 using Microsoft.SemanticKernel.ChatCompletion;
+using Microsoft.SemanticKernel.Plugins.Core;
 using Qdrant.Client;
 using RAGMovieAppSK;
 using RAGMovieAppSK.Configuration;
@@ -60,6 +61,10 @@ kernelBuilder.Services.AddOllamaEmbeddingGenerator(
 kernelBuilder.AddQdrantVectorStore();
 
 kernelBuilder.Plugins.AddFromType<MoviePlugin>();
+// TimePlugin/MathPlugin give the model real current-date and arithmetic results via tool calls,
+// instead of it guessing "today" or doing math itself. Only actually invoked when
+// Rag:EnableFunctionCalling is true and the chat model supports tool calling (see RagChatService).
+kernelBuilder.Plugins.AddFromType<TimePlugin>();
 kernelBuilder.Services.AddSingleton<MovieApiService>();
 kernelBuilder.Services.AddSingleton(_ => new QdrantClient(new Uri(ragOptions.QdrantEndpoint)));
 
